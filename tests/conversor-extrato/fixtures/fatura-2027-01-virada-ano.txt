@@ -1,0 +1,8 @@
+15 nov.    eletro loja    R$ 1.200,00
+parcela 14 de 24
+20 dez.    mercado bairro    R$ 230,15
+28 dez.    restaurante    R$ 88,00
+02 jan.    padaria    R$ 12,50
+03 jan.    estorno loja x    - R$ 50,00
+03 jan.    credito ajuste    R$ -20,00
+05 jan.    pagamento efetuado    -R$ 1.000,00

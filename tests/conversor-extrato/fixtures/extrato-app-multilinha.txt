@@ -1,0 +1,16 @@
+10/12/2026
+PIX enviado
+Joao Silva
+-R$ 150,00
+11/12/2026
+PIX recebido Maria
+R$ 200,00
+12/12/2026
+Boleto pago
+- R$ 80,00
+12/12/2026
+Compra cartao loja 3/5
+-99,90
+13/12/2026
+SALDO DO DIA
+1.234,56
