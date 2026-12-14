@@ -1,0 +1,8 @@
+{
+  "name": "ai-frontend-lab",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/",
+    "conversor": "node scripts/conversor-extrato.mjs"
+  }
+}
