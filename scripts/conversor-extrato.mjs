@@ -26,9 +26,11 @@ if (args.includes('--json')) {
   console.log(JSON.stringify({ ...r, problemas: problemasDeSanidade(r) }, null, 2));
 } else {
   console.log(r.texto);
-  console.error(`\n# modo: ${r.nomeModo} | lançamentos: ${r.linhas.length} | parcelados: ${r.parcelas}` +
+  console.error(`\n# modo: ${r.nomeModo} | colar em: bloco "${r.bloco}", coluna ${r.colunaInicial}` +
+    ` | lançamentos: ${r.linhas.length} | sem categoria: ${r.semCategoria} | parcelados: ${r.parcelas}` +
     ` | saídas: ${C.formatarMoeda(r.saidas)} | entradas: ${C.formatarMoeda(r.entradas)}` +
     (r.saldosConferidos ? ` | saldos conferidos: ${r.saldosConferidos}` : ''));
+  for (const l of r.foraDaPlanilha) console.error(`# fora da planilha: ${l.data} ${l.desc} ${l.valor} (${l.motivo})`);
   for (const p of problemasDeSanidade(r)) console.error('# ⚠ ' + p);
 }
 

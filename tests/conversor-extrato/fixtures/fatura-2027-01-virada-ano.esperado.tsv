@@ -1,7 +1,6 @@
-15/11/2025	eletro loja (14/24)	Parcelado	1.200,00
-20/12/2026	mercado bairro	Físico	230,15
-28/12/2026	restaurante	Físico	88,00
-02/01/2027	padaria	Físico	12,50
-03/01/2027	estorno loja x	Físico	-50,00
-03/01/2027	credito ajuste	Físico	-20,00
-05/01/2027	pagamento efetuado	Físico	-1.000,00
+	15/11/2025	eletro loja		1.200,00	Cartão de crédito	14 de 24
+Supermercado	20/12/2026	mercado bairro		230,15	Cartão de crédito	
+Restaurante	28/12/2026	restaurante		88,00	Cartão de crédito	
+Restaurante	02/01/2027	padaria		12,50	Cartão de crédito	
+Estorno	03/01/2027	estorno loja x		-50,00	Cartão de crédito	
+Estorno	03/01/2027	credito ajuste		-20,00	Cartão de crédito	
