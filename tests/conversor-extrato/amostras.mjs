@@ -43,6 +43,15 @@ export function listarAmostras(dir) {
     .sort().map((f) => path.join(dir, f));
 }
 
+// Categorias válidas da planilha (aba Categorias + linhas do resumo de receitas/investimentos)
+export const CATEGORIAS = new Set([
+  'Aluguel', 'Contas da casa', 'Casa (móveis e reformas)', 'Supermercado', 'Transporte', 'Saúde', 'Educação',
+  'Vestuário', 'Eletrônicos', 'Presentes e eventos', 'Viagens', 'Pessoal', 'Lazer', 'Restaurante', 'Outros',
+  'Custos da compra', 'Crédito', 'Cashback', 'Estorno', 'Ação', 'FII', 'ETF', 'BDR', 'Tesouro Direto', 'Renda fixa',
+  'Previdência privada', 'Criptomoeda', 'Outros investimentos', 'Reserva Entrada', 'Reserva Emergência',
+]);
+export const CONTAS = new Set(['Itaú', 'Inter', 'Nubank', 'Flash', 'Cartão de crédito', 'Dinheiro']);
+
 /** Problemas de sanidade de uma conversão (lista vazia = ok). */
 export function problemasDeSanidade(r) {
   const p = [];
@@ -56,6 +65,9 @@ export function problemasDeSanidade(r) {
     if (!/^-?(\d{1,3}(\.\d{3})+|\d+),\d{2}$/.test(l.valor)) p.push(`valor mal formado: ${l.valor} (${l.desc})`);
     if (!l.desc.trim()) p.push(`descrição vazia em ${l.data}`);
     if (/R\$/.test(l.desc)) p.push(`"R$" sobrou na descrição: ${l.desc}`);
+    if (l.categoria && !CATEGORIAS.has(l.categoria)) p.push(`categoria fora da lista da planilha: ${l.categoria}`);
+    if (!CONTAS.has(l.conta)) p.push(`conta fora da lista da planilha: ${l.conta}`);
+    if (l.parcela && !/^\d+ de \d+$/.test(l.parcela)) p.push(`parcela mal formada: ${l.parcela}`);
   }
   return p;
 }

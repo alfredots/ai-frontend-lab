@@ -92,7 +92,19 @@
     font-size: 13px;
     margin-top: 12px;
   }
-  #warnBlock summary { cursor: pointer; font-weight: 500; }
+  #warnBlock summary, #foraBlock summary { cursor: pointer; font-weight: 500; }
+  #foraBlock {
+    display: none;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    font-size: 13px;
+    margin-top: 12px;
+  }
+  #foraBlock ul { margin: 8px 0 0; padding-left: 18px; }
+  #foraBlock li { margin-bottom: 4px; }
+  #colarHint { margin: 0 0 12px; }
   #warnBlock ul { margin: 8px 0 0; padding-left: 18px; }
   #warnBlock li { font-family: ui-monospace, monospace; font-size: 12px; margin-bottom: 4px; }
 </style>
@@ -100,7 +112,7 @@
 <body>
 <div class="wrap">
   <h1>Conversor de extrato / fatura</h1>
-  <p class="sub">Cole o texto copiado do app do banco (extrato) ou da fatura do cartão e gere o txt padronizado: data, estabelecimento, tipo de transação e valor.</p>
+  <p class="sub">Cole o texto copiado do app do banco (extrato) ou da fatura do cartão e gere as linhas prontas para colar na planilha de orçamento: fatura no bloco <b>Cartão de crédito</b> e extrato no bloco <b>Dinheiro/Pix</b> da aba do mês.</p>
 
   <div class="card">
     <label for="input">Lançamentos</label>
@@ -127,16 +139,26 @@
           <input id="refAno" type="number" min="2000" max="2100" aria-label="Ano de vencimento">
         </div>
       </div>
+      <div id="contaWrap">
+        <label for="conta">Conta do extrato</label>
+        <select id="conta">
+          <option>Itaú</option><option>Inter</option><option>Nubank</option><option>Flash</option><option>Dinheiro</option>
+        </select>
+      </div>
       <div class="small">
         <button id="gerar">Gerar txt</button>
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:6px;margin-top:12px;">
       <input type="checkbox" id="incluirCabecalho" style="width:auto;">
-      <label for="incluirCabecalho" style="margin:0;">Incluir linha de cabeçalho (Data / Estabelecimento / Tipo de transação / Valor)</label>
+      <label for="incluirCabecalho" style="margin:0;">Incluir linha de cabeçalho (Categoria / Data / Estabelecimento / …)</label>
     </div>
     <p class="hint" id="refHint">Na fatura só aparecem dia e mês: o ano de cada compra (inclusive de parcelas antigas) é calculado a partir do vencimento.</p>
     <div id="statusMsg"></div>
+    <details id="foraBlock" class="aviso">
+      <summary id="foraSummary">Lançamentos fora da planilha</summary>
+      <ul id="foraList"></ul>
+    </details>
     <details id="warnBlock">
       <summary id="warnSummary">Linhas não reconhecidas</summary>
       <ul id="warnList"></ul>
@@ -149,6 +171,7 @@
       <div class="stat"><p class="label">Entradas</p><p class="value in" id="statIn">R$ 0,00</p></div>
       <div class="stat"><p class="label">Saídas</p><p class="value out" id="statOut">R$ 0,00</p></div>
     </div>
+    <p class="hint" id="colarHint"></p>
     <label for="output">Pré-visualização</label>
     <textarea id="output" rows="10" readonly></textarea>
     <div class="actions">
@@ -168,9 +191,11 @@ document.getElementById('refMes').value = String(hoje.getMonth() + 1);
 document.getElementById('refAno').value = String(hoje.getFullYear());
 
 function atualizarRefVisivel(){
-  const fatura = document.getElementById('modo').value !== 'extrato';
+  const modo = document.getElementById('modo').value;
+  const fatura = modo !== 'extrato';
   document.getElementById('refWrap').style.display = fatura ? 'block' : 'none';
   document.getElementById('refHint').style.display = fatura ? 'block' : 'none';
+  document.getElementById('contaWrap').style.display = modo !== 'fatura' ? 'block' : 'none';
 }
 document.getElementById('modo').addEventListener('change', atualizarRefVisivel);
 atualizarRefVisivel();
@@ -180,7 +205,9 @@ document.getElementById('gerar').addEventListener('click', function(){
   const statusMsg = document.getElementById('statusMsg');
   const resultBlock = document.getElementById('resultBlock');
   const warnBlock = document.getElementById('warnBlock');
+  const foraBlock = document.getElementById('foraBlock');
   warnBlock.style.display = 'none';
+  foraBlock.style.display = 'none';
   if(!texto.trim()){
     statusMsg.textContent = 'Cole o texto do extrato ou da fatura antes de gerar.';
     resultBlock.style.display = 'none';
@@ -191,6 +218,7 @@ document.getElementById('gerar').addEventListener('click', function(){
     modo: document.getElementById('modo').value,
     ref: { mes: +document.getElementById('refMes').value, ano: +document.getElementById('refAno').value || hoje.getFullYear() },
     cabecalho: document.getElementById('incluirCabecalho').checked,
+    conta: document.getElementById('conta').value,
   });
 
   if(r.linhas.length === 0){
@@ -200,7 +228,22 @@ document.getElementById('gerar').addEventListener('click', function(){
   }
 
   statusMsg.textContent = 'Formato identificado: ' + r.nomeModo + '.'
-    + (r.parcelas ? ' ' + r.parcelas + ' compra(s) parcelada(s) detectada(s).' : '');
+    + (r.parcelas ? ' ' + r.parcelas + ' compra(s) parcelada(s).' : '')
+    + (r.semCategoria ? ' ' + r.semCategoria + ' sem categoria sugerida.' : '');
+  document.getElementById('colarHint').textContent = 'Cole na aba do mês, bloco “' + r.bloco + '”, a partir da coluna '
+    + r.colunaInicial + ' (Categoria) na primeira linha livre. Categorias são sugestões: confira as vazias.';
+
+  if(r.foraDaPlanilha.length > 0){
+    document.getElementById('foraSummary').textContent = r.foraDaPlanilha.length + ' lançamento(s) fora da planilha — clique para ver';
+    const list = document.getElementById('foraList');
+    list.innerHTML = '';
+    r.foraDaPlanilha.forEach(l => {
+      const li = document.createElement('li');
+      li.textContent = l.data + ' · ' + l.desc + ' · ' + l.valor + ' — ' + l.motivo;
+      list.appendChild(li);
+    });
+    foraBlock.style.display = 'block';
+  }
 
   if(r.skipped.length > 0){
     document.getElementById('warnSummary').textContent = r.skipped.length + ' linha(s) não reconhecida(s) — clique para ver';

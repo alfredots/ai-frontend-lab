@@ -12,7 +12,11 @@ Repositório de experimentos frontend. Cada pasta na raiz com `index.html`,
 HTML estático sem build. Toda a lógica fica em `parser.js` (sem DOM; `window.ConversorExtrato` no browser, `module.exports` no Node). `index.html` é só UI e chama `converter(texto, {modo, ref, cabecalho})`.
 
 Regras de domínio que não são óbvias:
-- Saída: `data\testabelecimento\ttipo\tvalor`, sem coluna de parcela (removida de propósito). Parcela vai no fim da descrição, `loja (7/10)`, com tipo `Parcelado`.
+- Saída: linhas para colar nas abas mensais da planilha de orçamento do usuário (`LAYOUTS` em `parser.js`). Fatura → bloco **Cartão de crédito** (colunas F:L: Categoria, Data, Estabelecimento, Descrição / detalhe, Valor, Conta, Parcela). Extrato → bloco **Dinheiro/Pix** (M:R: as mesmas, sem Parcela). Cola-se a partir da coluna Categoria.
+- Categoria: sugestão por `REGRAS_CATEGORIA` (só regras genéricas de alta precisão, validadas contra o histórico do usuário; sem correspondência fica vazia). Descrição / detalhe sai sempre vazia (o usuário escreve). Conta: fatura = `Cartão de crédito`, extrato = escolhida na tela (padrão `Itaú`). Os nomes precisam existir nas listas da planilha (ver `CATEGORIAS`/`CONTAS` em `tests/conversor-extrato/amostras.mjs`).
+- Parcela sai como `7 de 10` (nunca `7/10`, que a planilha converte em data). No bloco Pix, sem coluna Parcela, ela vai na descrição.
+- `FORA_DA_PLANILHA`: salário, fatura paga e rendimento (extrato) e pagamento da fatura (na fatura) não saem nas linhas; aparecem num aviso. Incluí-los quebraria a célula de Conferência da planilha, que exige que todo valor do bloco caia em despesa, investimento, estorno, crédito ou cashback.
+- Nunca coloque nomes de pessoas ou estabelecimentos tirados dos dados do usuário em regras ou fixtures: o repositório é público.
 - Sinal: compras/saídas positivas, entradas/créditos negativos. O extrato inverte o sinal do banco; a fatura não.
 - Fatura só tem dia/mês. O ano vem do **mês de vencimento** (`ref`): a compra mais recente que não passe de `ref + 1 mês`. Em parcelas, a fatura mostra a data da compra original, então o limite recua `parcela atual - 1` meses (`inferirAno`).
 - Extrato: `NOME 11/12` no fim da descrição costuma ser data (PIX), não parcela. É tratado como data se o mês for o da transação ou o anterior.

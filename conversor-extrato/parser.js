@@ -2,8 +2,8 @@
  * Conversor de extrato / fatura — lógica de parsing (sem DOM).
  *
  * Usado pelo index.html (window.ConversorExtrato) e pelos testes/CLI em Node
- * (module.exports). Saída padrão: uma linha por lançamento com
- * data (dd/mm/aaaa), estabelecimento, tipo de transação e valor.
+ * (module.exports). A saída segue os blocos das abas mensais da planilha de
+ * orçamento: "Cartão de crédito" (fatura) e "Dinheiro/Pix" (extrato); veja LAYOUTS.
  * Convenção de sinal: saídas/compras positivas, entradas/créditos negativos.
  */
 (function (root) {
@@ -142,8 +142,9 @@
     return { desc: descFinal, parcela: info };
   }
 
-  function descComParcela(desc, info) {
-    return info ? `${desc} (${info.atual}/${info.total})` : desc;
+  // "7 de 10" e não "7/10": planilhas convertem "7/10" em data ao colar
+  function textoParcela(info) {
+    return info ? `${info.atual} de ${info.total}` : '';
   }
 
   // ---------- datas da fatura ----------
@@ -193,15 +194,52 @@
     return valor.replace(/^;+|;+$/g, '').trim();
   }
 
-  function categorizarExtrato(desc) {
-    const d = desc.toUpperCase();
-    if (d.includes('PIX')) return 'Pix';
-    if (d.includes('COFRINHOS')) return 'Investimento';
-    if (/FOLHA PAG(AMENTO|TO)?\b/.test(d)) return 'Salário';
-    if (d.includes('PRE-PAGO') || d.includes('PRÉ-PAGO')) return 'Recarga de celular';
-    if (/\b(TED|DOC)\b/.test(d)) return 'Transferência';
-    if (d.includes('TARIFA')) return 'Tarifa';
-    return 'Outro';
+  /**
+   * Sugestão de categoria (nomes da aba "Categorias" e do resumo da planilha).
+   * Só regras genéricas e de alta precisão; sem correspondência, fica vazia
+   * para o usuário escolher. A primeira regra que casar vence.
+   */
+  const REGRAS_CATEGORIA = [
+    ['Renda fixa', /\bAPLICACAO COFRINHOS\b/i],
+    ['Cashback', /\bRESGATE COFRINHOS\b/i],
+    ['Estorno', /\b(estorno|cancelamento)\b/i],
+    ['Estorno', /\bcr[eé]dito\b/i, { negativo: true }],
+    ['Transporte', /metr[oô]|^99|\b99\*|99negocia|99app|\buber\b|^pop \d|\btaxi\b|autopass|cptm|sptrans|bilhete [uú]nico/i],
+    ['Restaurante', /\bifd ?\*|ifood|rappi|padaria|panifica|restaurante|lanchonete|burger|pizz|sushi|churrasc/i],
+    ['Saúde', /drogaria|drogasil|droga ?raia|\bdroga|farm[aá]cia|pague menos|hospital|cl[ií]nica|laborat[oó]rio|smart ?fit|academia|gympass|wellhub/i],
+    ['Supermercado', /supermerc|\bmercado(?!\s*livre|\s*pago|livre|pago)|atacad|assa[ií]|carrefour|p[aã]o de a[cç][uú]car|hortifruti|sacol[aã]o/i],
+    ['Educação', /anthropic|openai|chatgpt|microsoft|udemy|alura|coursera|editora|livraria/i],
+    ['Lazer', /hbo ?max|helphbomax|netflix|spotify|disney|prime ?video|ticketmaster|sympla|shotgun|ingresso|cinema/i],
+    ['Contas da casa', /\benel\b|sabesp|comg[aá]s|\bclaro\b|\bvivo\b|telef[oô]nica/i],
+    ['Pessoal', /barbear|barbearia|cabeleirei|sal[aã]o de beleza/i],
+    ['Vestuário', /lavanderia/i],
+  ];
+
+  function sugerirCategoria(desc, valor) {
+    const negativo = String(valor || '').trim().startsWith('-');
+    for (const [categoria, re, cond] of REGRAS_CATEGORIA) {
+      if (cond && cond.negativo && !negativo) continue;
+      if (re.test(desc)) return categoria;
+    }
+    return '';
+  }
+
+  /**
+   * Lançamentos do extrato que não entram no bloco Dinheiro/Pix da planilha:
+   * o salário vai em Receitas (valor manual), o pagamento da fatura já está
+   * detalhado no bloco do cartão e rendimentos vão em Receitas. Incluí-los
+   * quebraria a célula de Conferência da planilha.
+   */
+  const FORA_DA_PLANILHA = [
+    ['pix', /\bFOLHA PAG/i, 'salário: lance em Receitas › Salário'],
+    ['pix', /\bFATURA PAGA\b|\bPAGTO FATURA\b|\bPAG FATURA\b/i, 'pagamento da fatura: já está detalhado no bloco do cartão'],
+    ['pix', /\bREND PAGO\b|\bRENDIMENTO/i, 'rendimento: lance em Receitas › Rendimentos aplicações'],
+    ['cartao', /^pagamento\b|\bpagto\b|pagamento (efetuado|recebido)/i, 'pagamento da fatura anterior: não é despesa'],
+  ];
+
+  function motivoForaDaPlanilha(desc, layout) {
+    for (const [onde, re, motivo] of FORA_DA_PLANILHA) if (onde === layout && re.test(desc)) return motivo;
+    return null;
   }
 
   function isLinhaSaldo(desc) {
@@ -220,16 +258,18 @@
 
       let tipo, desc, info = null;
       if (partes.length >= 5) {
-        const p = extrairParcela(partes[partes.length - 2]) || extrairParcela('(' + partes[partes.length - 2] + ')');
+        info = extrairParcela(partes[partes.length - 2]) || extrairParcela('(' + partes[partes.length - 2] + ')');
         tipo = partes[partes.length - 3];
         desc = partes.slice(1, partes.length - 3).join(' ').trim();
-        info = p;
       } else {
         tipo = partes[partes.length - 2];
         desc = partes.slice(1, partes.length - 2).join(' ').trim();
+        // saída antiga do conversor: "loja (7/10)"
+        const m = desc.match(/\s*\((\d{1,2})\/(\d{1,2})\)\s*$/);
+        if (m && +m[1] <= +m[2]) { info = parcela(+m[1], +m[2], ''); desc = desc.slice(0, m.index).trim(); }
       }
       if (!desc) { skipped.push(linha); continue; }
-      out.push({ data: partes[0], desc: descComParcela(desc, info), tipo, parcela: info ? info.label : '', valor });
+      out.push({ data: partes[0], desc, tipo, parcela: textoParcela(info), valor });
     }
     return { out, skipped };
   }
@@ -297,9 +337,9 @@
       const r = resolverParcela(desc, parcelaExtra, { dataTransacao: data });
       out.push({
         data,
-        desc: descComParcela(r.desc, r.parcela),
-        tipo: categorizarExtrato(r.desc),
-        parcela: r.parcela ? r.parcela.label : '',
+        desc: r.desc,
+        tipo: 'Extrato',
+        parcela: textoParcela(r.parcela),
         valor: flipSinal(valorRaw),
       });
     }
@@ -380,9 +420,9 @@
 
       out.push({
         data: String(bloco.dia).padStart(2, '0') + '/' + String(bloco.mes).padStart(2, '0') + '/' + ano,
-        desc: descComParcela(estabelecimento, r.parcela),
+        desc: estabelecimento,
         tipo,
-        parcela: r.parcela ? r.parcela.label : '',
+        parcela: textoParcela(r.parcela),
         valor: valorRaw,
       });
     }
@@ -392,48 +432,94 @@
   // ---------- orquestração ----------
 
   const NOMES_MODO = { extrato: 'extrato conta corrente', fatura: 'fatura de cartão', formatado: 'txt com ponto e vírgula' };
-  const CABECALHO = ['Data', 'Estabelecimento', 'Tipo de transação', 'Valor'];
+  const TIPOS_CARTAO = ['Físico', 'Virtual recorrente', 'Parcelado'];
 
-  function formatarSaida(linhas, { cabecalho = false } = {}) {
-    const rows = linhas.map((l) => [l.data, l.desc, l.tipo, l.valor].map((v) => String(v).trim()).join('\t'));
-    if (cabecalho) rows.unshift(CABECALHO.join('\t'));
+  /**
+   * Colunas dos blocos das abas mensais (AAAA = "DEZ 2026" etc.). A saída é
+   * colada a partir da coluna Categoria do bloco, na primeira linha livre.
+   */
+  const LAYOUTS = {
+    cartao: {
+      nome: 'Cartão de crédito',
+      colunaInicial: 'F',
+      colunas: ['Categoria', 'Data', 'Estabelecimento', 'Descrição / detalhe', 'Valor', 'Conta', 'Parcela'],
+      linha: (l) => [l.categoria, l.data, l.desc, '', l.valor, l.conta, l.parcela],
+    },
+    pix: {
+      nome: 'Dinheiro/Pix',
+      colunaInicial: 'M',
+      colunas: ['Categoria', 'Data', 'Estabelecimento', 'Descrição / detalhe', 'Valor', 'Conta'],
+      linha: (l) => [l.categoria, l.data, l.desc, '', l.valor, l.conta],
+    },
+  };
+  const CONTA_CARTAO = 'Cartão de crédito';
+  const CONTA_PADRAO_EXTRATO = 'Itaú';
+
+  function formatarSaida(linhas, { layout = 'pix', cabecalho = false } = {}) {
+    const L = LAYOUTS[layout];
+    const rows = linhas.map((l) => L.linha(l).map((v) => String(v || '').trim()).join('\t'));
+    if (cabecalho) rows.unshift(L.colunas.join('\t'));
     return rows.join('\n');
   }
 
   /**
    * Ponto de entrada único (UI, CLI e testes).
    * @param {string} texto
-   * @param {{modo?: 'auto'|'extrato'|'fatura'|'formatado', ref?: {ano:number, mes:number}, cabecalho?: boolean}} opts
+   * @param {{modo?: 'auto'|'extrato'|'fatura'|'formatado', ref?: {ano:number, mes:number}, cabecalho?: boolean, conta?: string}} opts
+   *   conta: conta do extrato na coluna Conta (padrão "Itaú"); a fatura sai sempre como "Cartão de crédito".
    */
-  function converter(texto, { modo = 'auto', ref, cabecalho = false } = {}) {
+  function converter(texto, { modo = 'auto', ref, cabecalho = false, conta = CONTA_PADRAO_EXTRATO } = {}) {
     const modoFinal = modo === 'auto' ? detectar(texto) : modo;
     const { out, skipped, saldos } = modoFinal === 'extrato' ? parseExtrato(texto)
       : modoFinal === 'fatura' ? parseFatura(texto, ref)
       : parseFormatado(texto);
+
+    const layout = modoFinal === 'fatura'
+      || (modoFinal === 'formatado' && out.length && out.every((l) => TIPOS_CARTAO.includes(l.tipo)))
+      ? 'cartao' : 'pix';
+
+    // a conciliação usa todos os lançamentos, inclusive os que não vão para a planilha
+    const divergenciasSaldo = conciliarSaldos(out, saldos);
+
+    const linhas = [];
+    const foraDaPlanilha = [];
+    for (const l of out) {
+      const motivo = motivoForaDaPlanilha(l.desc, layout);
+      if (motivo) { foraDaPlanilha.push({ ...l, motivo }); continue; }
+      // o bloco Dinheiro/Pix não tem coluna Parcela: a parcela fica na descrição
+      const desc = layout === 'pix' && l.parcela ? `${l.desc} (${l.parcela})` : l.desc;
+      linhas.push({ ...l, desc, categoria: sugerirCategoria(l.desc, l.valor), conta: layout === 'cartao' ? CONTA_CARTAO : conta });
+    }
+
     let entradas = 0;
     let saidas = 0;
-    for (const l of out) {
+    for (const l of linhas) {
       const n = paraNumero(l.valor);
       if (n < 0) entradas += -n; else saidas += n;
     }
     return {
       modo: modoFinal,
       nomeModo: NOMES_MODO[modoFinal],
-      linhas: out,
+      layout,
+      bloco: LAYOUTS[layout].nome,
+      colunaInicial: LAYOUTS[layout].colunaInicial,
+      linhas,
+      foraDaPlanilha,
       skipped,
-      parcelas: out.filter((l) => l.parcela).length,
+      parcelas: linhas.filter((l) => l.parcela).length,
+      semCategoria: linhas.filter((l) => !l.categoria).length,
       saldosConferidos: saldos && saldos.length >= 2 ? saldos.length - 1 : 0,
-      divergenciasSaldo: conciliarSaldos(out, saldos),
+      divergenciasSaldo,
       entradas,
       saidas,
-      texto: formatarSaida(out, { cabecalho }),
+      texto: formatarSaida(linhas, { layout, cabecalho }),
     };
   }
 
   const api = {
     converter, detectar, normalizarTexto, parseExtrato, parseFatura, parseFormatado,
     extrairParcela, inferirAno, lerValorFim, lerValorLinha,
-    formatarSaida, paraNumero, formatarMoeda, CABECALHO,
+    formatarSaida, paraNumero, formatarMoeda, sugerirCategoria, LAYOUTS, CONTA_PADRAO_EXTRATO,
   };
 
   if (typeof module === 'object' && module.exports) module.exports = api;
